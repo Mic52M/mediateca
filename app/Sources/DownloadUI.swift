@@ -656,6 +656,10 @@ private struct FinishedPanel: View {
     /// Motivo leggibile dedotto dall'output, se riconoscibile.
     private var reason: String? {
         let log = runner.log
+        if log.contains("Missing required dependency") {
+            return "VibraVid non trova ffmpeg. Installalo con “brew install ffmpeg” "
+                 + "(oppure indica dov'è da Conversione → Indica dov'è ffmpeg)."
+        }
         if log.contains("HTTP Error 403") {
             return "Il sito ha rifiutato la richiesta (errore 403). Succede quando "
                  + "il sito blocca l'accesso o cambia indirizzo: riprova più tardi "

@@ -203,6 +203,7 @@ final class VibraVidRunner: ObservableObject {
         // arrivare a blocchi solo alla fine.
         var env = ProcessInfo.processInfo.environment
         env["PYTHONUNBUFFERED"] = "1"
+        env["PATH"] = Self.searchPath(base: env["PATH"])
         env["FORCE_COLOR"] = "0"       // rich non stampa sequenze ANSI
         env["NO_COLOR"] = "1"
         // Senza terminale rich userebbe 80 colonne e spezzerebbe le righe lunghe
@@ -527,6 +528,24 @@ final class VibraVidRunner: ObservableObject {
         if cells.last?.isEmpty == true { cells.removeLast() }
         let meaningful = cells.contains { !$0.isEmpty }
         return meaningful ? cells : nil
+    }
+
+    /// Un'app avviata dal Dock non eredita il PATH della shell: senza
+    /// `/opt/homebrew/bin` VibraVid non trova ffmpeg e si ferma subito con
+    /// "Missing required dependency: FFmpeg" (nessuna ricerca, nessun log).
+    /// Si antepongono quindi le cartelle dove ffmpeg di solito sta, compresa
+    /// quella scelta dall'utente in Conversione → "Indica dov'è ffmpeg".
+    static func searchPath(base: String?) -> String {
+        var dirs: [String] = []
+        if let ff = Converter.ffmpeg {
+            dirs.append((ff as NSString).deletingLastPathComponent)
+        }
+        dirs += ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"]
+        let current = (base ?? "/usr/bin:/bin:/usr/sbin:/sbin")
+            .split(separator: ":").map(String.init)
+        var seen = Set<String>(), out: [String] = []
+        for d in dirs + current where !d.isEmpty && seen.insert(d).inserted { out.append(d) }
+        return out.joined(separator: ":")
     }
 
     /// Rimuove i codici ANSI residui che rich stampa in alcuni contesti anche
