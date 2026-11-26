@@ -21,20 +21,64 @@ final class AppModel: ObservableObject {
     @Published var pendingRemoval: PendingRemoval?
 
     struct PendingRemoval: Identifiable, Equatable {
+        enum Scope: Equatable { case series, episode }
         var id: UUID
+        var scope: Scope
         var title: String
         var isMovie: Bool
+        /// File che potrebbero essere spostati nel Cestino (solo quelli che esistono
+        /// e che nessun'altra voce della libreria sta usando).
+        var files: [URL]
+        var bytes: Int64
+
+        var sizeText: String {
+            ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        }
     }
 
     func requestRemoveSeries(_ id: UUID) {
         guard let s = data.series.first(where: { $0.id == id }) else { return }
-        pendingRemoval = PendingRemoval(id: id, title: s.title, isMovie: s.isMovie)
+        let episodes = s.seasons.flatMap(\.episodes)
+        let files = filesToTrash(for: episodes)
+        pendingRemoval = PendingRemoval(id: id, scope: .series, title: s.title,
+                                        isMovie: s.isMovie, files: files, bytes: totalSize(of: files))
     }
 
-    func confirmPendingRemoval() {
+    func requestRemoveEpisode(_ id: UUID) {
+        guard let ep = episode(id) else { return }
+        let files = filesToTrash(for: [ep])
+        pendingRemoval = PendingRemoval(id: id, scope: .episode, title: ep.title,
+                                        isMovie: false, files: files, bytes: totalSize(of: files))
+    }
+
+    /// `trashFiles == false`: toglie solo la voce dalla libreria (i file restano).
+    /// `trashFiles == true`: toglie la voce e sposta nel Cestino i suoi file.
+    func confirmPendingRemoval(trashFiles: Bool) {
         guard let p = pendingRemoval else { return }
         pendingRemoval = nil
-        deleteSeries(p.id)
+
+        // Un file in riproduzione non va spostato da sotto il player.
+        if let playing = nowPlaying?.episode, p.files.contains(playing.url) || p.scope == .series {
+            stopPlayback(save: false)
+        }
+
+        // I file si decidono PRIMA di togliere la voce: dopo, il riferimento sparisce.
+        let files = trashFiles ? p.files : []
+        let ids: [UUID]
+        switch p.scope {
+        case .series:
+            ids = data.series.first(where: { $0.id == p.id })?
+                .seasons.flatMap(\.episodes).map(\.id) ?? []
+            deleteSeries(p.id)
+        case .episode:
+            ids = [p.id]
+            deleteEpisode(p.id)
+        }
+        ids.forEach { ThumbCache.invalidate($0); try? FileManager.default.removeItem(at: Paths.thumb($0)) }
+
+        guard trashFiles else { return }
+        let result = moveToTrash(files)
+        alert = result.summary
     }
 
     func cancelPendingRemoval() { pendingRemoval = nil }
@@ -360,6 +404,100 @@ final class AppModel: ObservableObject {
         importer = nil
         convertPending()
         Task { await refreshMetadata() }
+    }
+
+    // MARK: - Eliminazione dei file dal computer
+
+    /// File da proporre per il Cestino per questi episodi: l'episodio e, se c'è
+    /// ancora, l'originale da cui è stato convertito (es. il .mkv). Si escludono i
+    /// file che un'altra voce della libreria sta usando.
+    private func filesToTrash(for episodes: [Episode]) -> [URL] {
+        let removing = Set(episodes.map(\.id))
+        var stillUsed = Set<String>()
+        for other in allEpisodes where !removing.contains(other.id) {
+            stillUsed.insert(other.path)
+            if let o = other.originalPath { stillUsed.insert(o) }
+        }
+        var seen = Set<String>(), out: [URL] = []
+        for ep in episodes {
+            for path in [ep.path, ep.originalPath].compactMap({ $0 }) {
+                guard !stillUsed.contains(path), seen.insert(path).inserted else { continue }
+                var isDir: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir),
+                      !isDir.boolValue else { continue }
+                out.append(URL(fileURLWithPath: path))
+            }
+        }
+        return out
+    }
+
+    private func totalSize(of files: [URL]) -> Int64 {
+        files.reduce(0) { sum, url in
+            sum + Int64((try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0)
+        }
+    }
+
+    /// Sposta i file nel Cestino (mai cancellazione diretta) e poi toglie le
+    /// cartelle di VibraVid rimaste con soli residui (sottotitoli, immagini…).
+    private func moveToTrash(_ files: [URL]) -> (trashed: Int, failed: [String], summary: String) {
+        var trashed = 0, failed: [String] = [], bytes: Int64 = 0
+        for url in files {
+            let size = Int64((try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0)
+            do {
+                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                trashed += 1; bytes += size
+            } catch {
+                failed.append("\(url.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        cleanupLeftoverFolders(after: files)
+
+        var text = trashed == 0
+            ? "Nessun file spostato."
+            : "\(trashed) file spostat\(trashed == 1 ? "o" : "i") nel Cestino "
+              + "(\(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))). "
+              + "Lo spazio si libera quando svuoti il Cestino; fino ad allora puoi ripristinarli."
+        if !failed.isEmpty {
+            text += "\n\nNon sono riuscito a spostare:\n" + failed.joined(separator: "\n")
+        }
+        return (trashed, failed, text)
+    }
+
+    /// Dopo aver tolto i video, la cartella di VibraVid (es. "Mr. Robot/S01") può
+    /// contenere solo sidecar. Si spostano nel Cestino solo se: stanno dentro la
+    /// cartella dei download di VibraVid, non sono le cartelle di categoria
+    /// (Movie, Serie…) e non contengono NESSUN video.
+    private func cleanupLeftoverFolders(after files: [URL]) {
+        let root = vibravid.downloadRoot.standardizedFileURL.resolvingSymlinksInPath()
+        let leftoverExt: Set<String> = ["nfo", "jpg", "jpeg", "png", "webp", "vtt", "srt", "ass",
+                                        "txt", "json", "m3u8", "ignore", "plexignore"]
+
+        func isLeftoverOnly(_ dir: URL) -> Bool {
+            guard let en = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey]) else {
+                return false
+            }
+            for case let f as URL in en {
+                let isFile = (try? f.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false
+                guard isFile else { continue }
+                if f.lastPathComponent.hasPrefix(".") { continue }
+                if leftoverExt.contains(f.pathExtension.lowercased()) { continue }
+                return false          // un video o un file sconosciuto: non si tocca
+            }
+            return true
+        }
+
+        var done = Set<String>()
+        for file in files {
+            var dir = file.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
+            while dir.path.hasPrefix(root.path + "/"),
+                  dir.deletingLastPathComponent().path != root.path,      // cartelle di categoria: no
+                  FileManager.default.fileExists(atPath: dir.path),
+                  !done.contains(dir.path), isLeftoverOnly(dir) {
+                if (try? FileManager.default.trashItem(at: dir, resultingItemURL: nil)) == nil { break }
+                done.insert(dir.path)
+                dir = dir.deletingLastPathComponent()
+            }
+        }
     }
 
     func deleteSeries(_ id: UUID) {

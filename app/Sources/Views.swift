@@ -55,16 +55,32 @@ struct ContentView: View {
             get: { model.pendingRemoval != nil },
             set: { if !$0 { model.cancelPendingRemoval() } }
         )) {
-            Button("Rimuovi", role: .destructive) { model.confirmPendingRemoval() }
+            Button("Rimuovi solo dalla libreria") { model.confirmPendingRemoval(trashFiles: false) }
+            if let p = model.pendingRemoval, !p.files.isEmpty {
+                Button("Rimuovi e sposta \(p.files.count) file nel Cestino (\(p.sizeText))",
+                       role: .destructive) { model.confirmPendingRemoval(trashFiles: true) }
+            }
             Button("Annulla", role: .cancel) { model.cancelPendingRemoval() }
         } message: {
-            Text("La voce “\(model.pendingRemoval?.title ?? "")” verrà tolta dalla libreria. "
-               + "I file su disco non vengono toccati.")
+            Text(removalMessage)
         }
+    }
+
+    private var removalMessage: String {
+        guard let p = model.pendingRemoval else { return "" }
+        var text = "“\(p.title)” verrà tolto dalla libreria."
+        if p.files.isEmpty {
+            text += " Non ci sono file da spostare."
+        } else {
+            text += " Se vuoi liberare spazio puoi spostare nel Cestino anche i \(p.files.count) file "
+                  + "sul computer (\(p.sizeText)). Restano recuperabili finché non svuoti il Cestino."
+        }
+        return text
     }
 
     private var removalTitle: String {
         guard let p = model.pendingRemoval else { return "Rimuovere?" }
+        if p.scope == .episode { return "Rimuovere l'episodio?" }
         return p.isMovie ? "Rimuovere il film?" : "Rimuovere la serie?"
     }
 }
@@ -172,7 +188,7 @@ struct LibraryScreen: View {
                 model.toggleKind(s.id)
             }
             Divider()
-            Button("Rimuovi dalla libreria", role: .destructive) {
+            Button("Rimuovi…", role: .destructive) {
                 model.requestRemoveSeries(s.id)
             }
         }
@@ -656,7 +672,7 @@ struct SeriesCard: View {
             Button(series.isMovie ? "Converti in serie tv" : "Converti in film") {
                 model.toggleKind(series.id)
             }
-            Button("Rimuovi dalla libreria", role: .destructive) {
+            Button("Rimuovi…", role: .destructive) {
                 model.requestRemoveSeries(series.id)
             }
         }
@@ -930,7 +946,7 @@ struct MovieDetail: View {
                             }
                         }
                         Spacer()
-                        Button("Rimuovi dalla libreria", role: .destructive) {
+                        Button("Rimuovi…", role: .destructive) {
                             model.requestRemoveSeries(series.id)
                         }
                         .tint(Theme.danger)
@@ -1225,8 +1241,8 @@ struct EpisodeRow: View {
                 }
             }
             Divider()
-            Button("Rimuovi dalla libreria", role: .destructive) {
-                model.deleteEpisode(episode.id)
+            Button("Rimuovi…", role: .destructive) {
+                model.requestRemoveEpisode(episode.id)
             }
         }
     }
