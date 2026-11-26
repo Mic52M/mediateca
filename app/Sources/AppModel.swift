@@ -570,6 +570,15 @@ final class AppModel: ObservableObject {
                   + "Usa “Individua file…” dal menu contestuale."
             return
         }
+        if r.episode.isCloudOnly {
+            // Chiede a macOS di riportarlo sul Mac: con internet arriva, in aereo no.
+            try? FileManager.default.startDownloadingUbiquitousItem(at: r.episode.url)
+            alert = "“\(r.episode.title)” non è sul Mac: macOS l'ha lasciato solo su iCloud "
+                  + "per fare spazio. Se sei connesso lo sto scaricando, riprova tra poco. "
+                  + "Per averlo sempre disponibile offline: nel Finder, clic destro sul file "
+                  + "→ “Mantieni scaricato”."
+            return
+        }
         if r.episode.needsConversion {
             convert(r.episode)
             if converter.lastError == nil {

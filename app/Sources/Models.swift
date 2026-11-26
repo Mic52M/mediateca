@@ -25,6 +25,13 @@ struct Episode: Codable, Identifiable, Hashable {
         !Episode.playableExtensions.contains(url.pathExtension.lowercased())
     }
     var missing: Bool { !FileManager.default.fileExists(atPath: path) }
+    /// Il file esiste ma macOS l'ha tolto dal disco lasciandolo su iCloud
+    /// (cartelle Documenti/Scrivania sincronizzate): senza internet non parte.
+    var isCloudOnly: Bool {
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return false }
+        return (st.st_flags & 0x40000000) != 0        // SF_DATALESS
+    }
     var progress: Double { duration > 0 ? min(1, position / duration) : 0 }
     /// Iniziato ma non finito: serve per la riga "Continua a guardare".
     var started: Bool { !finished && (position > 20 || (duration > 0 && progress > 0.03)) }

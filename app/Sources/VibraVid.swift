@@ -25,8 +25,14 @@ final class VibraVidBridge: ObservableObject {
         if let custom = UserDefaults.standard.string(forKey: "vibravidPath"), !custom.isEmpty {
             return URL(fileURLWithPath: custom, isDirectory: true)
         }
-        return URL(fileURLWithPath: NSHomeDirectory())
-            .appendingPathComponent("Documents/VibraVid", isDirectory: true)
+        // ~/VibraVid sta fuori da iCloud: in Documenti macOS può togliere i file
+        // dal disco quando manca spazio e VibraVid non partirebbe senza internet.
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        let local = home.appendingPathComponent("VibraVid", isDirectory: true)
+        if FileManager.default.fileExists(atPath: local.appendingPathComponent("manual.py").path) {
+            return local
+        }
+        return home.appendingPathComponent("Documents/VibraVid", isDirectory: true)
     }
 
     var pythonPath: URL { installDir.appendingPathComponent("venv/bin/python") }

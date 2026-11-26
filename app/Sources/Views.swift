@@ -1125,6 +1125,11 @@ struct EpisodeRow: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange).font(.caption)
                     }
+                    if episode.isCloudOnly {
+                        Image(systemName: "icloud.and.arrow.down")
+                            .foregroundStyle(Theme.accent).font(.caption)
+                            .help("Solo su iCloud: non disponibile offline")
+                    }
                 }
                 if let state = model.converter.state(for: episode.id), state != .done {
                     ConversionBadge(state: state)

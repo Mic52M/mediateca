@@ -72,7 +72,9 @@ fi
 # cerca di default). Si usa il progetto originale, bloccato alla versione con
 # cui Mediateca è stata provata: una versione più recente potrebbe cambiare
 # l'output che l'app legge. Per passare a una più nuova si cambia VIBRAVID_COMMIT.
-VIBRAVID_DIR="${VIBRAVID_DIR:-$HOME/Documents/VibraVid}"
+# Fuori da Documenti: se Documenti è sincronizzata con iCloud, macOS può togliere
+# i file dal disco quando manca spazio e VibraVid non partirebbe offline.
+VIBRAVID_DIR="${VIBRAVID_DIR:-$HOME/VibraVid}"
 VIBRAVID_REPO="https://github.com/AstraeLabs/VibraVid.git"
 VIBRAVID_COMMIT="ed6282fb013436d7326f0fbb4a5c045c5614fd29"   # v1.5.0, 2026-11-10
 
@@ -102,7 +104,10 @@ if [ ! -d "$VIBRAVID_DIR/.git" ]; then
     mkdir -p "$VIBRAVID_DIR"
     git -C "$VIBRAVID_DIR" init --quiet
     vibravid_checkout
-    green "✓ VibraVid installato"
+    # I video in ~/Movies/Mediateca, anch'essa fuori da iCloud.
+    mkdir -p "$HOME/Movies/Mediateca"
+    sed -i '' "s#^root_path = \"Video\"\$#root_path = \"$HOME/Movies/Mediateca\"#" "$VIBRAVID_DIR/Conf/config.toml"
+    green "✓ VibraVid installato (video in ~/Movies/Mediateca)"
 
 elif [ ! -f "$VIBRAVID_DIR/Conf/config.toml" ]; then
     # Installazione con la vecchia versione (1.2.x): configurazione in JSON e
