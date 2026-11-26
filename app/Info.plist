@@ -99,6 +99,8 @@
     <!-- Messaggi mostrati da macOS quando l'app accede a queste cartelle -->
     <key>NSDownloadsFolderUsageDescription</key>
     <string>Per riprodurre i video che tieni nella cartella Download.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Per spostare nel Cestino, tramite il Finder, i video che elimini dalla libreria.</string>
     <key>NSDocumentsFolderUsageDescription</key>
     <string>Per riprodurre i video che tieni nella cartella Documenti.</string>
     <key>NSDesktopFolderUsageDescription</key>

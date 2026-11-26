@@ -57,28 +57,28 @@ final class AppModel: ObservableObject {
         guard let p = pendingRemoval else { return }
         pendingRemoval = nil
 
+        let ids: [UUID] = p.scope == .series
+            ? (data.series.first(where: { $0.id == p.id })?.seasons.flatMap(\.episodes).map(\.id) ?? [])
+            : [p.id]
+
         // Un file in riproduzione non va spostato da sotto il player.
-        if let playing = nowPlaying?.episode, p.files.contains(playing.url) || p.scope == .series {
+        if let playing = nowPlaying?.episode, ids.contains(playing.id) || p.files.contains(playing.url) {
             stopPlayback(save: false)
         }
 
-        // I file si decidono PRIMA di togliere la voce: dopo, il riferimento sparisce.
-        let files = trashFiles ? p.files : []
-        let ids: [UUID]
+        // Prima i file, poi la voce: se non si riesce a spostare nulla la voce
+        // resta in libreria, così si può riprovare (prima spariva comunque).
+        if trashFiles, !p.files.isEmpty {
+            let result = moveToTrash(p.files)
+            alert = result.summary
+            if result.trashed == 0 { return }
+        }
+
         switch p.scope {
-        case .series:
-            ids = data.series.first(where: { $0.id == p.id })?
-                .seasons.flatMap(\.episodes).map(\.id) ?? []
-            deleteSeries(p.id)
-        case .episode:
-            ids = [p.id]
-            deleteEpisode(p.id)
+        case .series:  deleteSeries(p.id)
+        case .episode: deleteEpisode(p.id)
         }
         ids.forEach { ThumbCache.invalidate($0); try? FileManager.default.removeItem(at: Paths.thumb($0)) }
-
-        guard trashFiles else { return }
-        let result = moveToTrash(files)
-        alert = result.summary
     }
 
     func cancelPendingRemoval() { pendingRemoval = nil }
@@ -431,6 +431,22 @@ final class AppModel: ObservableObject {
         return out
     }
 
+    /// Sposta nel Cestino tramite il Finder (Apple Event). Restituisce false se
+    /// lo script non è riuscito (es. permesso di automazione negato).
+    @discardableResult
+    static func trashViaFinder(_ urls: [URL]) -> Bool {
+        guard !urls.isEmpty else { return true }
+        func quoted(_ s: String) -> String {
+            "\"" + s.replacingOccurrences(of: "\\", with: "\\\\")
+                     .replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        }
+        let items = urls.map { "(POSIX file \(quoted($0.path)) as alias)" }.joined(separator: ", ")
+        let source = "tell application \"Finder\" to delete {\(items)}"
+        var error: NSDictionary?
+        NSAppleScript(source: source)?.executeAndReturnError(&error)
+        return error == nil
+    }
+
     private func totalSize(of files: [URL]) -> Int64 {
         files.reduce(0) { sum, url in
             sum + Int64((try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0)
@@ -440,16 +456,31 @@ final class AppModel: ObservableObject {
     /// Sposta i file nel Cestino (mai cancellazione diretta) e poi toglie le
     /// cartelle di VibraVid rimaste con soli residui (sottotitoli, immagini…).
     private func moveToTrash(_ files: [URL]) -> (trashed: Int, failed: [String], summary: String) {
-        var trashed = 0, failed: [String] = [], bytes: Int64 = 0
+        var bytes: Int64 = 0
+        var refused: [URL] = []
         for url in files {
             let size = Int64((try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0)
             do {
                 try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-                trashed += 1; bytes += size
+                bytes += size
             } catch {
-                failed.append("\(url.lastPathComponent): \(error.localizedDescription)")
+                refused.append(url)
             }
         }
+        // macOS impedisce a Mediateca di spostare i file creati da un'altra app
+        // (VibraVid, ffmpeg) quando stanno in Documenti/iCloud, anche se li può
+        // leggere. Il Finder invece può: gli si chiede di farlo. La prima volta
+        // macOS domanda se Mediateca può controllare il Finder.
+        if !refused.isEmpty {
+            let sizes = refused.map { Int64((try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int) ?? 0) }
+            _ = Self.trashViaFinder(refused)
+            for (url, size) in zip(refused, sizes) where !FileManager.default.fileExists(atPath: url.path) {
+                bytes += size
+            }
+        }
+        let failedURLs = files.filter { FileManager.default.fileExists(atPath: $0.path) }
+        let trashed = files.count - failedURLs.count
+        let failed = failedURLs.map(\.lastPathComponent)
         cleanupLeftoverFolders(after: files)
 
         var text = trashed == 0
@@ -458,7 +489,11 @@ final class AppModel: ObservableObject {
               + "(\(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))). "
               + "Lo spazio si libera quando svuoti il Cestino; fino ad allora puoi ripristinarli."
         if !failed.isEmpty {
-            text += "\n\nNon sono riuscito a spostare:\n" + failed.joined(separator: "\n")
+            text += "\n\nNon sono riuscito a spostare \(failed.count) file. Se macOS ha chiesto "
+                  + "se Mediateca può controllare il Finder, rispondi “Consenti” e riprova "
+                  + "(Impostazioni di Sistema → Privacy e sicurezza → Automazione). "
+                  + "Ti apro la cartella nel Finder così puoi cancellarli a mano."
+            NSWorkspace.shared.activateFileViewerSelecting(failedURLs)
         }
         return (trashed, failed, text)
     }
@@ -493,7 +528,10 @@ final class AppModel: ObservableObject {
                   dir.deletingLastPathComponent().path != root.path,      // cartelle di categoria: no
                   FileManager.default.fileExists(atPath: dir.path),
                   !done.contains(dir.path), isLeftoverOnly(dir) {
-                if (try? FileManager.default.trashItem(at: dir, resultingItemURL: nil)) == nil { break }
+                if (try? FileManager.default.trashItem(at: dir, resultingItemURL: nil)) == nil {
+                    _ = Self.trashViaFinder([dir])
+                    if FileManager.default.fileExists(atPath: dir.path) { break }
+                }
                 done.insert(dir.path)
                 dir = dir.deletingLastPathComponent()
             }
