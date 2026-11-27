@@ -132,6 +132,19 @@ else
     fi
 fi
 
+# Correzioni di Mediateca a VibraVid, in attesa che arrivino nel progetto
+# originale (cartella patches/). Si applicano solo se non sono già presenti.
+for p in "$REPO_DIR"/patches/vibravid-*.patch; do
+    [ -f "$p" ] || continue
+    if git -C "$VIBRAVID_DIR" apply --reverse --check "$p" 2>/dev/null; then
+        continue
+    elif git -C "$VIBRAVID_DIR" apply "$p"; then
+        green "✓ correzione applicata a VibraVid: $(basename "$p")"
+    else
+        yellow "  correzione non applicabile (forse non serve più): $(basename "$p")"
+    fi
+done
+
 # Ambiente Python + dipendenze. pip salta quello che è già a posto, quindi si
 # può rieseguire senza costi: serve a recuperare le librerie nuove dopo un
 # aggiornamento di VibraVid.

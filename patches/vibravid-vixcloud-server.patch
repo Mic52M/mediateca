@@ -1,0 +1,43 @@
+diff --git a/VibraVid/player/vixcloud.py b/VibraVid/player/vixcloud.py
+index 5d7d842..70fc9b4 100644
+--- a/VibraVid/player/vixcloud.py
++++ b/VibraVid/player/vixcloud.py
+@@ -1,5 +1,6 @@
+ ﻿# 01.03.24
+ 
++import json
+ import logging
+ import re
+ from types import SimpleNamespace
+@@ -104,6 +105,21 @@ class VideoSource:
+             self.canPlayFHD = canplay
+             self.window_video = SimpleNamespace(id=video_id) if video_id is not None else None
+ 
++            # Mediateca patch: the player lists several servers in window.streams
++            # (e.g. ?cf=1 / ?cf=0). Since Nov 2026 the default vix-content.net edge
++            # answers 403 to video segments, while the active server (cf=1) works.
++            self.stream_cf = None
++            streams_m = re.search(r"window\.streams\s*=\s*(\[.*?\])\s*;?\s*\n", script_text, re.S)
++            if streams_m:
++                try:
++                    streams = json.loads(streams_m.group(1))
++                    active = next((s for s in streams if s.get("active")), streams[0] if streams else None)
++                    cf = parse_qs(urlparse(active.get("url", "")).query).get("cf") if active else None
++                    if cf:
++                        self.stream_cf = cf[0]
++                except Exception as exc:
++                    logger.warning(f"Could not parse window.streams: {exc}")
++
+             if token or expires or url:
+                 self.window_parameter = SimpleNamespace(token=token, expires=expires, url=url)
+             else:
+@@ -206,6 +222,9 @@ class VideoSource:
+ 
+         params.update({"token": str(self.window_parameter.token), "expires": str(self.window_parameter.expires)})
+ 
++        if getattr(self, "stream_cf", None) is not None:
++            params["cf"] = self.stream_cf
++
+         query_string = urlencode(params)
+         return urlunparse(parsed_url._replace(query=str(query_string)))
+ 
