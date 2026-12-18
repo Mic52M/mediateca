@@ -51,6 +51,17 @@ final class VibraVidRunner: ObservableObject {
         var table: PromptTable?
         /// Insieme di suggerimenti rapidi cliccabili (es. "*", "q", "Invio").
         var quickReplies: [String]
+        /// Elenco diviso in pagine ("[1-10 of 16]"): VibraVid mostra 10 righe
+        /// alla volta e con Invio passa alla pagina dopo (dall'ultima torna
+        /// alla prima). Gli indici delle altre pagine restano validi.
+        var page: PageInfo? = nil
+    }
+
+    struct PageInfo: Equatable {
+        var first: Int
+        var last: Int
+        var total: Int
+        var hasMore: Bool { last < total }
     }
 
     struct PromptTable: Equatable {
@@ -383,7 +394,8 @@ final class VibraVidRunner: ObservableObject {
         let context = Self.promptContext(in: tail)
         let quick = Self.quickReplies(for: context)
         let new = PendingPrompt(question: question, context: context,
-                                table: table, quickReplies: quick)
+                                table: table, quickReplies: quick,
+                                page: Self.pageInfo(in: tail))
         if new != pendingPrompt { pendingPrompt = new }
     }
 
@@ -413,6 +425,23 @@ final class VibraVidRunner: ObservableObject {
             .suffix(count)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .joined(separator: " ")
+    }
+
+    /// L'indicatore di pagina che VibraVid stampa sotto la tabella,
+    /// es. "[11-16 of 16]". Si cerca solo nelle ultime righe, per non
+    /// prendere quello di una tabella precedente.
+    nonisolated static func pageInfo(in log: String) -> PageInfo? {
+        let lines = log.split(separator: "\n", omittingEmptySubsequences: true).suffix(8)
+        let pattern = try! Regex(#"\[(\d+)-(\d+) of (\d+)\]"#)
+        for line in lines.reversed() {
+            if let m = line.firstMatch(of: pattern),
+               let a = m.output[1].substring.flatMap({ Int($0) }),
+               let b = m.output[2].substring.flatMap({ Int($0) }),
+               let n = m.output[3].substring.flatMap({ Int($0) }), n > 0 {
+                return PageInfo(first: a, last: b, total: n)
+            }
+        }
+        return nil
     }
 
     nonisolated static func quickReplies(for question: String) -> [String] {

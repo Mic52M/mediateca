@@ -447,7 +447,23 @@ private struct QuestionPanel: View {
                     Button("Scarica tutti") { send("*") }
                         .buttonStyle(SecondaryButtonStyle(compact: true))
                 }
+                if let page = prompt.page, page.total > page.last - page.first + 1 {
+                    // VibraVid mostra 10 righe per volta: Invio = pagina dopo,
+                    // e dall'ultima si ricomincia dalla prima.
+                    Button(page.hasMore
+                           ? "Mostra le successive (\(page.last + 1)–\(min(page.last + page.last - page.first + 1, page.total)) di \(page.total))"
+                           : "Torna alle prime") {
+                        runner.send("")
+                        reply = ""
+                    }
+                    .buttonStyle(SecondaryButtonStyle(compact: true))
+                }
                 Spacer()
+            }
+            if let page = prompt.page, page.total > page.last - page.first + 1 {
+                Text("Mostrati \(page.first)–\(page.last) di \(page.total). Puoi anche scrivere direttamente il numero, ad esempio \(page.total).")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
             }
 
             Text("Suggerimento: puoi anche cliccare direttamente una riga qui sopra.")
