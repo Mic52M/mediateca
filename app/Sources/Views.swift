@@ -28,7 +28,8 @@ struct ContentView: View {
         // sopra il video non resta nulla.
         .toolbar(model.nowPlaying == nil ? .visible : .hidden, for: .windowToolbar)
         .background(WindowChrome(immersive: model.nowPlaying != nil,
-                                 chromeVisible: model.nowPlaying == nil || model.chromeVisible))
+                                 chromeVisible: model.nowPlaying == nil || model.chromeVisible,
+                                 titlebarInset: $model.titlebarInset))
         .sheet(item: $model.importer) { draft in
             ImportSheet(draft: draft)
                 .environmentObject(model)
@@ -1290,6 +1291,7 @@ struct PlayerScreen: View {
             } label: {
                 Label("Libreria", systemImage: "chevron.left")
                     .labelStyle(.titleAndIcon)
+                    .modifier(PlayerBarHitArea())
             }
             .buttonStyle(.plain)
 
@@ -1308,6 +1310,7 @@ struct PlayerScreen: View {
                     reveal()
                 } label: {
                     Label("Successivo", systemImage: "forward.end.fill")
+                        .modifier(PlayerBarHitArea())
                 }
                 .buttonStyle(.plain)
                 .help("Vai a S\(next.seasonNumber)E\(next.episode.number)")
@@ -1315,7 +1318,8 @@ struct PlayerScreen: View {
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 22)
-        .padding(.top, 30)
+        // Sotto la barra del titolo invisibile, che si prenderebbe i clic.
+        .padding(.top, max(30, model.titlebarInset + 6))
         .padding(.bottom, 18)
         .background {
             LinearGradient(colors: [.black.opacity(0.75), .clear],
@@ -1372,6 +1376,7 @@ struct PlayerScreen: View {
 struct WindowChrome: NSViewRepresentable {
     var immersive: Bool
     var chromeVisible: Bool
+    @Binding var titlebarInset: CGFloat
 
     func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
 
@@ -1390,11 +1395,26 @@ struct WindowChrome: NSViewRepresentable {
                 window.titleVisibility = .visible
             }
 
+            // Quanto spazio occupa in alto la barra del titolo (0 a tutto schermo).
+            let inset = max(0, window.frame.height - window.contentLayoutRect.height)
+            if abs(inset - titlebarInset) > 0.5 { titlebarInset = inset }
+
             let alpha: CGFloat = (!immersive || chromeVisible) ? 1 : 0
             for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 window.standardWindowButton(button)?.animator().alphaValue = alpha
             }
         }
+    }
+}
+
+/// Area cliccabile più ampia del solo testo per i pulsanti sopra il video.
+private struct PlayerBarHitArea: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.001), in: Capsule())
+            .contentShape(Capsule())
     }
 }
 

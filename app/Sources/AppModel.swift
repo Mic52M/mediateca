@@ -85,6 +85,10 @@ final class AppModel: ObservableObject {
     /// Visibilità della barra sopra il video. Vive qui e non nella vista perché
     /// anche la finestra (semaforo, titolo) deve seguirla da un'unica sorgente.
     @Published var chromeVisible = true
+    /// Altezza della barra del titolo (invisibile) che durante la visione sta
+    /// sopra il video: i pulsanti del player vanno messi sotto, altrimenti i
+    /// clic finiscono alla finestra invece che a loro.
+    @Published var titlebarInset: CGFloat = 28
 
     /// Accende da sola la traccia di sottotitoli quando il file ne ha una.
     @Published var autoSubtitles = UserDefaults.standard.object(forKey: "autoSubtitles") as? Bool ?? true {
