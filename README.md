@@ -9,8 +9,8 @@ ma con file propri.
 
 ## Requisiti
 
-- macOS 14 o successivo (Apple Silicon)
-- [Homebrew](https://brew.sh) (per installare ffmpeg)
+- macOS 14 o successivo
+- [Homebrew](https://brew.sh) (per installare ffmpeg e, se manca, Python)
 - [Xcode Command Line Tools](https://developer.apple.com/download/all/?q=command%20line%20tools)
   (contengono `swiftc`, servono a compilare)
 
@@ -29,10 +29,10 @@ Lo script fa tutto in fila:
 1. verifica **ffmpeg** (con Homebrew se disponibile)
 2. verifica gli **Xcode Command Line Tools** (`swiftc`)
 3. installa **VibraVid** (il progetto originale, alla versione provata con
-   l'app) in `~/Documents/VibraVid` e prepara il suo venv Python: è il
-   motore del pannello "Scarica". Se trova una versione vecchia la aggiorna,
-   dopo aver salvato la vecchia configurazione e senza toccare i video già
-   scaricati
+   l'app) in `~/VibraVid`, con il suo ambiente Python e i domini dei siti già
+   importati: è il motore del pannello "Scarica". Serve Python 3.10 o più
+   recente: quello di macOS è il 3.9, quindi se occorre lo installa con Homebrew.
+   I video scaricati vanno in `~/Movies/Mediateca`
 4. compila Mediateca e la installa in `~/Applications/Mediateca.app`
 5. apre l'app
 
@@ -43,7 +43,7 @@ Lo script fa tutto in fila:
 
 Dentro l'app: **Impostazioni → Aggiornamento**. Un click su "Verifica
 aggiornamenti" controlla se ci sono commit nuovi sulla repo, e "Aggiorna
-adesso" fa `git pull`, ricompila e propone il riavvio.
+adesso" fa `git pull`, aggiorna VibraVid, ricompila e propone il riavvio.
 
 In alternativa, dallo stesso terminale della repo:
 
@@ -69,7 +69,7 @@ cd app
 - Gli episodi si riordinano con le frecce, il trascinamento o il menu contestuale
   (ordina per numero, inverti, rinumera), e si possono spostare tra stagioni.
 - I file restano dove sono: la libreria memorizza solo il percorso, non copia i
-  video. "Rimuovi dalla libreria" non cancella i file.
+  video. Quando rimuovi un titolo scegli se lasciare i file o metterli nel Cestino.
 
 ### Riproduzione
 - Player nativo AVKit con Picture-in-Picture, AirPlay e schermo intero.

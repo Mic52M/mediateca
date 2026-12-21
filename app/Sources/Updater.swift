@@ -7,7 +7,7 @@ import Foundation
 ///   1. Legge il path della checkout da `Contents/Resources/repo_path`
 ///      (viene scritto lì da build.sh e install.sh la prima volta).
 ///   2. `git fetch` per capire se ci sono commit nuovi.
-///   3. Al comando dell'utente: `git pull`, poi `app/build.sh`, poi
+///   3. Al comando dell'utente: `git pull`, `setup-vibravid.sh`, `app/build.sh`, poi
 ///      lancia uno script trampolino che aspetta la chiusura dell'app
 ///      e la riapre col nuovo bundle.
 @MainActor
@@ -104,6 +104,13 @@ final class Updater: ObservableObject {
                 return
             }
 
+            // Anche il motore di "Scarica" va aggiornato: le sue correzioni
+            // arrivano con la repo, non con la compilazione dell'app.
+            phase = .updating(progress: "Aggiorno VibraVid…")
+            let engine = await runShell(
+                ["/bin/bash", repo.appendingPathComponent("setup-vibravid.sh").path],
+                cwd: repo, capture: true)
+
             phase = .updating(progress: "Compilo la nuova versione…")
             let build = await runShell(
                 ["/bin/bash", repo.appendingPathComponent("app/build.sh").path],
@@ -113,6 +120,12 @@ final class Updater: ObservableObject {
             appendLog(build.out); appendLog(build.err)
             guard build.exit == 0 else {
                 phase = .failed("Compilazione non riuscita. Apri i log per capire perché.")
+                return
+            }
+            guard engine.exit == 0 else {
+                phase = .failed("L'app è aggiornata (chiudila e riaprila), ma VibraVid no: "
+                              + "“Scarica” potrebbe non funzionare. "
+                              + "Dal Terminale rilancia:  bash install.sh")
                 return
             }
             phase = .ready

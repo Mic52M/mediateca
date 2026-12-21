@@ -25,7 +25,7 @@ cp Info.plist "$APP/Contents/Info.plist"
 echo "▸ compilazione Swift"
 xcrun swiftc \
   -sdk "$SDK" \
-  -target arm64-apple-macos14.0 \
+  -target "$(uname -m)-apple-macos14.0" \
   -O -whole-module-optimization \
   -parse-as-library \
   -framework AppKit -framework AVFoundation -framework AVKit \
